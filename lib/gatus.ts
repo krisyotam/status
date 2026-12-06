@@ -1,4 +1,5 @@
 import 'server-only';
+import { fetchGatus, GatusTransportError } from './gatus-transport';
 import {
   incidentsFromEvents,
   serviceLabel,
@@ -10,7 +11,7 @@ import {
   type StatusIncident,
   type StatusService,
   type UptimeDay,
-} from '@/lib/status-model';
+} from './status-model';
 
 export type {
   IncidentType,
@@ -18,7 +19,7 @@ export type {
   StatusIncident,
   StatusService,
   UptimeDay,
-} from '@/lib/status-model';
+} from './status-model';
 
 type GatusResult = { success?: boolean; timestamp?: string };
 type GatusEndpoint = {
@@ -119,10 +120,15 @@ function gatusBaseUrl() {
 }
 
 async function fetchJson(path: string): Promise<unknown> {
-  const response = await fetch(`${gatusBaseUrl()}${path}`, {
-    next: { revalidate: 30 },
-    signal: AbortSignal.timeout(4_500),
-  });
+  let response: Response;
+  try {
+    response = await fetchGatus(`${gatusBaseUrl()}${path}`);
+  } catch (error) {
+    const reason = error instanceof GatusTransportError ? error.code : 'handshake-or-request';
+    // Never log request URLs, redirect locations, credentials or raw TLS errors.
+    console.warn(`[gatus] Request failed under TLS 1.3/hybrid-only policy (${reason}).`);
+    throw error;
+  }
   if (!response.ok) throw new Error(`Gatus returned ${response.status}`);
   return response.json();
 }
